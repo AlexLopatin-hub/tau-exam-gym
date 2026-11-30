@@ -3,7 +3,6 @@ package exam
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +18,7 @@ import (
 )
 
 func TestPageUsesSingleExactProductHeading(t *testing.T) {
-	body := renderHTML(t, views.Page(views.PageView{Title: "Экзамен", Tab: "exam"}))
+	body := renderHTML(t, views.Page(views.PageView{Tab: "exam"}))
 	if !strings.Contains(body, "<title>Вопросы по ТАУ</title>") {
 		t.Fatal("document title is missing")
 	}
@@ -32,6 +31,55 @@ func TestPageUsesSingleExactProductHeading(t *testing.T) {
 	if !strings.Contains(body, "/dist/katex.min.css") || !strings.Contains(body, "/dist/katex.min.js") ||
 		!strings.Contains(body, "/dist/contrib/auto-render.min.js") {
 		t.Fatal("page is missing the client-side KaTeX assets")
+	}
+}
+
+func TestExamShowsPublishedRules(t *testing.T) {
+	handler := routes()
+	for _, fragment := range []bool{false, true} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		if fragment {
+			req.Header.Set("HX-Request", "true")
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		body := w.Body.String()
+		if w.Code != http.StatusOK || strings.Contains(body, "<html") == fragment {
+			t.Fatalf("unexpected response for htmx=%v: status %d", fragment, w.Code)
+		}
+		for _, want := range []string{
+			"<h2>Порядок проведения экзамена</h2>",
+			"40 минут", "15 минут",
+			"Общие требования к ответу",
+			"Пояснения по каждому из вопросов",
+			"https://dl.spbstu.ru/mod/url/view.php?id=226325",
+			"latex-source",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("exam page missing %q", want)
+			}
+		}
+		for _, removed := range []string{"Начать экзамен", "Пройденные экзамены", "exam-announcement"} {
+			if strings.Contains(body, removed) {
+				t.Errorf("exam page still contains %q", removed)
+			}
+		}
+	}
+}
+
+func TestTrialExamRoutesRemoved(t *testing.T) {
+	handler := routes()
+	for _, endpoint := range []struct{ method, path string }{
+		{http.MethodPost, "/exams"},
+		{http.MethodGet, "/exams/example"},
+		{http.MethodPost, "/exams/example/finish"},
+		{http.MethodPost, "/archive/render"},
+	} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(endpoint.method, endpoint.path, nil))
+		if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s %s returned %d", endpoint.method, endpoint.path, w.Code)
+		}
 	}
 }
 
@@ -100,35 +148,6 @@ func TestEmbeddedLecturesContainHTML(t *testing.T) {
 				t.Error("lecture must send LaTeX for client-side rendering")
 			}
 		})
-	}
-}
-
-func TestExamRoutesRejectCrossOriginChanges(t *testing.T) {
-	handler := routes()
-	for _, path := range []string{"/exams", "/exams/example/finish"} {
-		req := httptest.NewRequest(http.MethodPost, path, nil)
-		req.Header.Set("Sec-Fetch-Site", "cross-site")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusForbidden {
-			t.Errorf("%s: status %d, want 403", path, w.Code)
-		}
-	}
-}
-
-func TestAttemptPagesDisableAutomaticCaching(t *testing.T) {
-	for _, view := range []views.PageView{
-		{Attempt: &model.Attempt{}}, {Attempt: &model.Attempt{Finished: true}}, {ArchivedID: "example"},
-	} {
-		for _, fragment := range []string{"false", "true"} {
-			req := httptest.NewRequest(http.MethodGet, "/", nil)
-			req.Header.Set("HX-Request", fragment)
-			w := httptest.NewRecorder()
-			render(w, req, view, http.StatusOK)
-			if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), `hx-history="false"`) {
-				t.Fatal("attempt page may be stored in HTTP or htmx navigation cache")
-			}
-		}
 	}
 }
 
@@ -202,163 +221,6 @@ func TestCatalogQuestionFormulas(t *testing.T) {
 	}
 }
 
-func TestArchiveRendersLegacyQuestionsWithoutTopicLabels(t *testing.T) {
-	question := json.RawMessage(`{"id":"a01","text":"Первый вопрос","answer":"Правильный ответ","topic":"Основы ТАУ","difficulty":"лёгкий"}`)
-	questions := make([]json.RawMessage, 30)
-	for i := range questions {
-		questions[i] = question
-	}
-	payload, err := json.Marshal(map[string]any{
-		"Finished": true, "FinishedAt": "2026-01-01T12:00:00Z", "Questions": questions,
-		"UserAnswers": map[string]string{"a01": "Сохранённый ответ"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	archive := httptest.NewRecorder()
-	routes().ServeHTTP(archive, httptest.NewRequest(http.MethodPost, "/archive/render", bytes.NewReader(payload)))
-	body := archive.Body.String()
-	if archive.Code != http.StatusOK || strings.Contains(body, "Основы ТАУ") ||
-		strings.Count(body, "Первый вопрос") != len(questions) || !strings.Contains(body, "Сохранённый ответ") ||
-		!strings.Contains(body, "<p>Правильный ответ</p>") {
-		t.Fatal("legacy archive should retain its questions and answers")
-	}
-}
-
-func TestActiveAttemptAnswersArePreloadedAndStoredLocally(t *testing.T) {
-	t.Setenv("QUESTION_BANK", "")
-	bank, err := loadQuestions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := NewAttemptStore()
-	a, err := store.Create(bank)
-	if err != nil {
-		t.Fatal(err)
-	}
-	active := renderHTML(t, views.Page(views.PageView{Attempt: a}))
-	assertAttemptDetails(t, active, a)
-	for i := range a.Questions {
-		key := fmt.Sprintf(`data-draft-key="tau-exam:active:%s:%d:draft"`, a.ID, i+1)
-		if strings.Count(active, key) != 1 {
-			t.Fatalf("expected one answer field for draft %s", key)
-		}
-	}
-	if strings.Contains(active, "hx-post") || strings.Contains(active, "/reveal") || strings.Contains(active, "/hide") {
-		t.Fatal("attempt disclosure should not make requests")
-	}
-
-	finished, ok := store.Finish(a.ID, nil)
-	if !ok {
-		t.Fatal("finish failed")
-	}
-	body := renderHTML(t, views.Page(views.PageView{Attempt: finished}))
-	assertFinishedAttemptAnswers(t, body, finished)
-}
-
-func TestFinishSubmitsAndFreezesAnswers(t *testing.T) {
-	t.Setenv("QUESTION_BANK", "")
-	questions, err := loadQuestions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := attempts.Create(questions)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { delete(attempts.attempts, a.ID) })
-	show := func() string {
-		req := httptest.NewRequest(http.MethodGet, "/exams/"+a.ID, nil)
-		req.SetPathValue("id", a.ID)
-		w := httptest.NewRecorder()
-		showAttempt(w, req)
-		return w.Body.String()
-	}
-	active := show()
-	oversized := httptest.NewRequest(http.MethodPost, "/exams/"+a.ID+"/finish", strings.NewReader("q="+strings.Repeat("x", maxAnswerFormBytes)))
-	oversized.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	oversized.SetPathValue("id", a.ID)
-	rejected := httptest.NewRecorder()
-	finishAttempt(rejected, oversized)
-	if stored, ok := attempts.Get(a.ID); rejected.Code != http.StatusRequestEntityTooLarge || !ok || stored.Finished {
-		t.Fatal("oversized submission must leave the attempt open for retry")
-	}
-	for _, q := range a.Questions {
-		if !strings.Contains(active, `name="`+q.ID+`" form="finish-exam"`) {
-			t.Fatalf("missing answer field for %s", q.ID)
-		}
-	}
-	for _, answer := range []string{"Строка 1\n<пример>", "Замена"} {
-		form := url.Values{a.Questions[0].ID: {answer}}
-		req := httptest.NewRequest(http.MethodPost, "/exams/"+a.ID+"/finish", strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.SetPathValue("id", a.ID)
-		w := httptest.NewRecorder()
-		finishAttempt(w, req)
-		if w.Code != http.StatusSeeOther {
-			t.Fatalf("finish status %d", w.Code)
-		}
-		result := show()
-		data := regexp.MustCompile(`(?s)<script id="completed-attempt" type="application/json">(.*?)</script>`).FindStringSubmatch(result)
-		var snapshot model.Attempt
-		if len(data) != 2 || json.Unmarshal([]byte(data[1]), &snapshot) != nil ||
-			snapshot.ID != a.ID || snapshot.FinishedAt.IsZero() || !slices.Equal(snapshot.Questions, a.Questions) ||
-			snapshot.UserAnswers[a.Questions[0].ID] != "Строка 1\n<пример>" {
-			t.Fatal("archive snapshot must include the original ordered questions and submitted answers")
-		}
-		if !strings.Contains(result, "Строка 1\n&lt;пример&gt;") || strings.Contains(result, "<textarea") || strings.Count(result, "Ответ не указан.") != len(a.Questions)-1 {
-			t.Fatal("finished page must retain the original submission and show unanswered questions")
-		}
-		// The archive must also work after the live attempt is gone.
-		snapshot.ID = "archived-only"
-		payload, err := json.Marshal(snapshot)
-		if err != nil {
-			t.Fatal(err)
-		}
-		archive := httptest.NewRecorder()
-		routes().ServeHTTP(archive, httptest.NewRequest(http.MethodPost, "/archive/render", bytes.NewReader(payload)))
-		if archive.Code != http.StatusOK || archive.Body.String() != renderHTML(t, views.AttemptQuestions(&snapshot)) ||
-			archive.Header().Get("Cache-Control") != "no-store" {
-			t.Fatal("archived snapshot should render the original result as an uncached fragment")
-		}
-		if _, ok := attempts.Get(snapshot.ID); ok {
-			t.Fatal("rendering an archived attempt must not store it")
-		}
-	}
-}
-
-func assertAttemptDetails(t *testing.T, body string, attempt *model.Attempt) {
-	t.Helper()
-	tags := regexp.MustCompile(`<details[^>]*>`).FindAllString(body, -1)
-	if len(tags) != len(attempt.Questions) {
-		t.Fatalf("got %d attempt details, want %d", len(tags), len(attempt.Questions))
-	}
-	first := attempt.Questions[0]
-	if !strings.Contains(body, renderHTML(t, views.AnswerBlock(first))) {
-		t.Fatal("answer should be present in the preloaded markup")
-	}
-	for _, tag := range tags {
-		if strings.Contains(tag, " open") {
-			t.Fatalf("wrong initial disclosure state in %s", tag)
-		}
-	}
-}
-
-func assertFinishedAttemptAnswers(t *testing.T, body string, attempt *model.Attempt) {
-	t.Helper()
-	if got := strings.Count(body, `<div class="answer revealed">`); got != len(attempt.Questions) {
-		t.Fatalf("got %d static answers, want %d", got, len(attempt.Questions))
-	}
-	if strings.Contains(body, `<details class="catalog-answer"`) || strings.Contains(body, "Показать ответ") || strings.Contains(body, "Скрыть ответ") {
-		t.Fatal("finished answer must not be collapsible")
-	}
-	for _, question := range attempt.Questions {
-		if !strings.Contains(body, renderHTML(t, views.AnswerBlock(question))) {
-			t.Fatalf("finished answer %q is missing", question.ID)
-		}
-	}
-}
-
 func renderHTML(t *testing.T, component templ.Component) string {
 	t.Helper()
 	var out bytes.Buffer
@@ -376,6 +238,9 @@ func TestQuestionCatalogShowsOneDifficultySectionAtATime(t *testing.T) {
 		t.Fatalf("default section status: %d", easy.Code)
 	}
 	assertQuestionIDList(t, easy.Body.String(), "q01", "q02", "q04")
+	if !strings.Contains(easy.Body.String(), `aria-current="page">Вопросы к лекциям</a>`) {
+		t.Fatal("the renamed catalog tab should be marked as current")
+	}
 	if !strings.Contains(easy.Body.String(), `aria-current="page">Лёгкие</a>`) {
 		t.Fatal("default section should be marked as current")
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/AlexLopatin-hub/tau-exam-gym/internal/model"
 )
@@ -36,7 +37,7 @@ func loadQuestions() ([]model.Question, error) {
 		if seen[q.ID] {
 			return nil, fmt.Errorf("duplicate question id %q", q.ID)
 		}
-		if difficultyRank(q.Difficulty) == 3 {
+		if !slices.ContainsFunc(model.Difficulties, func(d model.Difficulty) bool { return d.Value == q.Difficulty }) {
 			return nil, fmt.Errorf("question %q has invalid difficulty %q", q.ID, q.Difficulty)
 		}
 		if q.Format != "" && q.Format != "latex" && q.Format != "mathml" {

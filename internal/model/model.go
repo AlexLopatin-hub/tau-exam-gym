@@ -1,14 +1,5 @@
 package model
 
-import "time"
-
-const (
-	EasyPerAttempt      = 7
-	MediumPerAttempt    = 7
-	HardPerAttempt      = 6
-	QuestionsPerAttempt = EasyPerAttempt + MediumPerAttempt + HardPerAttempt
-)
-
 type Question struct {
 	ID         string `json:"id"`
 	Text       string `json:"text"`
@@ -38,15 +29,6 @@ func DifficultyBySlug(slug string) (Difficulty, bool) {
 		}
 	}
 	return Difficulty{}, false
-}
-
-type Attempt struct {
-	ID          string
-	Questions   []Question
-	UserAnswers map[string]string
-	Finished    bool
-	FinishedAt  time.Time
-	Created     time.Time
 }
 
 type Lecture struct {
