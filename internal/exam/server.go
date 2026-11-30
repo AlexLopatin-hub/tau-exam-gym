@@ -1,9 +1,7 @@
 package exam
 
 import (
-	"encoding/json"
-	"errors"
-	"io"
+	_ "embed"
 	"log"
 	"net/http"
 	"os"
@@ -18,7 +16,9 @@ import (
 )
 
 var bank []model.Question
-var attempts = NewAttemptStore()
+
+//go:embed data/exam_rules.html
+var examRulesHTML string
 
 func Run() {
 	var err error
@@ -56,15 +56,7 @@ func routes() http.Handler {
 	mux.HandleFunc("GET /questions", questions)
 	mux.HandleFunc("GET /lectures", showLecture)
 	mux.HandleFunc("GET /lectures/{date}", showLecture)
-	mux.HandleFunc("POST /archive/render", renderArchive)
-	mux.HandleFunc("POST /exams", createAttempt)
-	mux.HandleFunc("GET /exams/{id}", showAttempt)
-	mux.HandleFunc("POST /exams/{id}/finish", finishAttempt)
-	protection := http.NewCrossOriginProtection()
-	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "Изменять экзамен можно только со страницы сервиса.", http.StatusForbidden)
-	}))
-	return protection.Handler(mux)
+	return mux
 }
 
 func wantsFragment(r *http.Request) bool {
@@ -72,9 +64,6 @@ func wantsFragment(r *http.Request) bool {
 }
 
 func render(w http.ResponseWriter, r *http.Request, view views.PageView, status int) {
-	if view.Attempt != nil || view.ArchivedID != "" {
-		w.Header().Set("Cache-Control", "no-store")
-	}
 	component := views.Page(view)
 	if wantsFragment(r) && !strings.EqualFold(r.Header.Get("HX-History-Restore-Request"), "true") {
 		component = views.Main(view)
@@ -96,7 +85,7 @@ func home(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	render(w, r, views.PageView{Title: "Экзамен", Tab: "exam", ArchivedID: r.URL.Query().Get("attempt")}, http.StatusOK)
+	render(w, r, views.PageView{Tab: "exam", ExamRulesHTML: examRulesHTML}, http.StatusOK)
 }
 
 func questions(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +95,7 @@ func questions(w http.ResponseWriter, r *http.Request) {
 	}
 	difficulty, ok := model.DifficultyBySlug(slug)
 	if !ok {
-		render(w, r, views.PageView{Title: "Не найдено", Tab: "questions", Error: "Раздел вопросов не найден."}, http.StatusNotFound)
+		render(w, r, views.PageView{Tab: "questions", Error: "Раздел вопросов не найден."}, http.StatusNotFound)
 		return
 	}
 	selected := make([]model.Question, 0, len(bank))
@@ -115,83 +104,5 @@ func questions(w http.ResponseWriter, r *http.Request) {
 			selected = append(selected, question)
 		}
 	}
-	render(w, r, views.PageView{Title: "Все вопросы", Tab: "questions", Questions: selected, Difficulty: slug}, http.StatusOK)
-}
-
-func createAttempt(w http.ResponseWriter, r *http.Request) {
-	a, err := attempts.Create(bank)
-	if err != nil {
-		if errors.Is(err, ErrStoreFull) {
-			render(w, r, views.PageView{Tab: "exam", Error: "Сейчас все места для попыток заняты. Попробуйте начать экзамен позже."}, http.StatusServiceUnavailable)
-			return
-		}
-		if err == ErrInsufficientQuestions {
-			render(w, r, views.PageView{Title: "Экзамен", Tab: "exam", Error: "Для экзамена нужно как минимум 7 лёгких, 7 средних и 6 сложных вопросов."}, http.StatusServiceUnavailable)
-			return
-		}
-		http.Error(w, "Не удалось создать экзамен", http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, "/exams/"+a.ID, http.StatusSeeOther)
-}
-
-func showAttempt(w http.ResponseWriter, r *http.Request) {
-	a, ok := attempts.Get(r.PathValue("id"))
-	if !ok {
-		render(w, r, views.PageView{Title: "Не найдено", Error: "Попытка не найдена."}, http.StatusNotFound)
-		return
-	}
-	title := "Экзамен"
-	if a.Finished {
-		title = "Результат экзамена"
-	}
-	render(w, r, views.PageView{Title: title, Tab: "exam", Attempt: a}, http.StatusOK)
-}
-
-const maxAnswerFormBytes = 256 << 10
-
-func finishAttempt(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxAnswerFormBytes)
-	if err := r.ParseForm(); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			http.Error(w, "Ответы слишком длинные. Сократите их и отправьте ещё раз. Экзамен не завершён.", http.StatusRequestEntityTooLarge)
-			return
-		}
-		http.Error(w, "Не удалось прочитать ответы. Экзамен не завершён.", http.StatusBadRequest)
-		return
-	}
-	_, ok := attempts.Finish(r.PathValue("id"), r.PostForm)
-	if !ok {
-		render(w, r, views.PageView{Title: "Не найдено", Error: "Попытка не найдена."}, http.StatusNotFound)
-		return
-	}
-	http.Redirect(w, r, "/exams/"+r.PathValue("id"), http.StatusSeeOther)
-}
-
-func renderArchive(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			http.Error(w, "Архивный билет слишком большой.", http.StatusRequestEntityTooLarge)
-			return
-		}
-		http.Error(w, "Не удалось прочитать архивный билет.", http.StatusBadRequest)
-		return
-	}
-	var snapshot model.Attempt
-	if json.Unmarshal(body, &snapshot) != nil || !snapshot.Finished || snapshot.FinishedAt.IsZero() ||
-		(len(snapshot.Questions) != model.QuestionsPerAttempt && len(snapshot.Questions) != legacyQuestionsPerAttempt) {
-		http.Error(w, "Некорректный архивный билет.", http.StatusBadRequest)
-		return
-	}
-	for _, q := range snapshot.Questions {
-		if q.ID == "" || q.Text == "" || q.Answer == "" || q.Difficulty == "" {
-			http.Error(w, "В архивном билете неполные данные вопроса.", http.StatusBadRequest)
-			return
-		}
-	}
-	renderComponent(w, r, views.AttemptQuestions(&snapshot), http.StatusOK)
+	render(w, r, views.PageView{Tab: "questions", Questions: selected, Difficulty: slug}, http.StatusOK)
 }
