@@ -102,7 +102,7 @@ func Main(view PageView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, ">Вопросы к лекциям</a> <a href=\"/lectures\" hx-get=\"/lectures\" hx-target=\"#content\" hx-swap=\"outerHTML\" hx-push-url=\"true\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, ">Вопросы</a> <a href=\"/lectures\" hx-get=\"/lectures\" hx-target=\"#content\" hx-swap=\"outerHTML\" hx-push-url=\"true\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
