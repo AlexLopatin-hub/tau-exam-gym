@@ -3,7 +3,7 @@ package views
 import "github.com/AlexLopatin-hub/tau-exam-gym/internal/model"
 
 templ questionsTab(view PageView) {
-	<nav class="tabs" aria-label="Сложность вопросов">
+	<nav class="tabs difficulty-tabs" aria-label="Сложность вопросов">
 		for _, difficulty := range model.Difficulties {
 			<a
 				href={ templ.URL("/questions?difficulty=" + difficulty.Slug) }
@@ -18,7 +18,7 @@ templ questionsTab(view PageView) {
 		}
 	</nav>
 	<div id="question-results">
-		if len(view.Questions) == 0 {
+		if len(view.Questions) == 0 && view.Error == "" {
 			<p class="empty-state">В этом разделе пока нет вопросов.</p>
 		}
 		for i, q := range view.Questions {
