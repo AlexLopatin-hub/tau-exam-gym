@@ -36,10 +36,10 @@ templ Page(view PageView) {
 			<script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous"></script>
 			<script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js" integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz" crossorigin="anonymous"></script>
 			<link rel="stylesheet" href="/static/app.css"/>
+			<script defer src="/static/app.js"></script>
 		</head>
 		<body>
 			@Main(view)
-			<script defer src="/static/app.js"></script>
 		</body>
 	</html>
 }
@@ -48,6 +48,19 @@ templ Main(view PageView) {
 	<main id="content" hx-history-elt>
 		<header class="masthead">
 			<h1>Экзамен по ТАУ</h1>
+			<button class="theme-toggle" type="button">
+				<span class="to-dark" title="Включить тёмную тему">
+					<svg viewBox="0 0 24 24" role="img" aria-label="Включить тёмную тему">
+						<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"></path>
+					</svg>
+				</span>
+				<span class="to-light" title="Включить светлую тему">
+					<svg viewBox="0 0 24 24" role="img" aria-label="Включить светлую тему">
+						<circle cx="12" cy="12" r="4"></circle>
+						<path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"></path>
+					</svg>
+				</span>
+			</button>
 		</header>
 		<nav
 			class="tabs main-tabs"

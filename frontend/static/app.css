@@ -11,11 +11,39 @@
     --accent: #92502f;
     --warm-rule: #dec2a9;
     --answer: #faebdd;
+    --answer-ink: #503523;
+    --emphasis: #6c3b24;
+    --toggle-ink: #665f54;
+    --hover-rule: #d2c6b5;
+    --error-rule: #a13736;
+    --error-bg: #fff2f0;
+    --error-ink: #8d2928;
     --panel-radius: 10px;
     --control-radius: 7px;
     color: var(--ink);
     background: var(--canvas);
     font-synthesis: none;
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --ink: #f3efe6;
+    --muted: #c3bdb1;
+    --paper: #262521;
+    --canvas: #191916;
+    --rule: #45433c;
+    --shade: #33322c;
+    --hover: #403d35;
+    --accent: #f5b48b;
+    --warm-rule: #996b50;
+    --answer: #402e24;
+    --answer-ink: #ffdfc8;
+    --emphasis: #ffcca7;
+    --toggle-ink: #e4dccf;
+    --hover-rule: #84796a;
+    --error-rule: #ec827b;
+    --error-bg: #452624;
+    --error-ink: #ffbfba;
 }
 
 body {
@@ -40,7 +68,44 @@ main {
 }
 
 .masthead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
     padding-block: clamp(.85rem, 2.5vw, 2rem) 1.15rem;
+}
+
+.theme-toggle {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--panel-radius);
+    color: var(--accent);
+    background: var(--paper);
+    cursor: pointer;
+}
+
+.theme-toggle:hover {
+    background: var(--hover);
+    border-color: var(--hover-rule);
+}
+
+.theme-toggle svg {
+    display: block;
+    width: 1.35rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+:root:not([data-theme]) .theme-toggle,
+[data-theme="dark"] .to-dark,
+[data-theme="light"] .to-light {
+    display: none;
 }
 
 .masthead p {
@@ -323,7 +388,7 @@ h3,
 }
 
 .exam-rules li>strong {
-    color: #6c3b24;
+    color: var(--emphasis);
 }
 
 .exam-rules>p:last-child {
@@ -366,6 +431,11 @@ h3,
     margin: 1rem 0;
 }
 
+/* Mermaid embeds its own light palette in the SVG. */
+[data-theme="dark"] .lecture-diagram svg {
+    filter: invert(.9) hue-rotate(180deg);
+}
+
 .lecture-diagram svg {
     display: block;
     width: 100%;
@@ -400,10 +470,10 @@ h3,
 
 .error {
     padding: .8rem 1rem;
-    border-inline-start: 3px solid #a13736;
+    border-inline-start: 3px solid var(--error-rule);
     border-radius: var(--control-radius);
-    background: #fff2f0;
-    color: #8d2928;
+    background: var(--error-bg);
+    color: var(--error-ink);
 }
 
 .meta {
@@ -430,7 +500,7 @@ h3,
 .revealed {
     border-inline-start: 3px solid var(--warm-rule);
     background: var(--answer);
-    color: #503523;
+    color: var(--answer-ink);
 }
 
 details.catalog-answer {
@@ -453,7 +523,7 @@ details.catalog-answer summary::-webkit-details-marker {
     border: 1px solid var(--rule);
     border-radius: var(--control-radius);
     background: var(--shade);
-    color: #665f54;
+    color: var(--toggle-ink);
     cursor: pointer;
     font-size: .87rem;
     font-weight: 570;
@@ -473,7 +543,7 @@ details[open]>.answer-toggle::before {
 }
 
 .answer-toggle:hover {
-    border-color: #d2c6b5;
+    border-color: var(--hover-rule);
     background: var(--hover);
 }
 
